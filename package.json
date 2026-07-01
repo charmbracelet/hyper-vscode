@@ -1,0 +1,91 @@
+{
+  "name": "hyper-vscode",
+  "displayName": "Charm Hyper",
+  "description": "Charm Hyper model provider for VS Code Chat and Agent mode.",
+  "version": "0.0.1",
+  "publisher": "charmbracelet",
+  "license": "Apache-2.0",
+  "engines": {
+    "vscode": "^1.109.0"
+  },
+  "categories": [
+    "AI",
+    "Chat"
+  ],
+  "activationEvents": [],
+  "main": "./out/extension.js",
+  "contributes": {
+    "languageModelChatProviders": [
+      {
+        "vendor": "hyper",
+        "displayName": "Charm Hyper",
+        "managementCommand": "hyper.manageSettings",
+        "configuration": {
+          "properties": {
+            "apiKey": {
+              "type": "string",
+              "secret": true,
+              "description": "Your Charm Hyper API key (sk-hyper-...)",
+              "title": "API Key"
+            }
+          },
+          "required": [
+            "apiKey"
+          ]
+        }
+      }
+    ],
+    "commands": [
+      {
+        "command": "hyper.manageSettings",
+        "title": "Manage Settings",
+        "category": "Charm Hyper"
+      }
+    ],
+    "walkthroughs": [
+      {
+        "id": "hyperGettingStarted",
+        "title": "Get Started with Charm Hyper",
+        "description": "Set up Charm Hyper and start using AI models in VS Code Chat and Agent mode.",
+        "steps": [
+          {
+            "id": "setApiKey",
+            "title": "Set Your API Key",
+            "description": "Charm Hyper requires an API key to authenticate.\n[Set API Key](command:hyper.manageSettings)\n\nDon't have one yet? [Sign up at hyper.charm.land](https://hyper.charm.land)",
+            "media": {
+              "markdown": "walkthrough/getting-started.md"
+            },
+            "completionEvents": [
+              "onCommand:hyper.manageSettings"
+            ]
+          },
+          {
+            "id": "openChat",
+            "title": "Open Chat",
+            "description": "Open VS Code's built-in Chat panel with `Ctrl+Shift+I` (or `Cmd+Shift+I` on macOS).\n\nSelect a Charm Hyper model from the model picker dropdown at the top of the chat panel.",
+            "media": {
+              "markdown": "walkthrough/getting-started.md"
+            }
+          },
+          {
+            "id": "tryAgentMode",
+            "title": "Try Agent Mode",
+            "description": "Switch to **Agent** mode for full tool-calling workflows. The model can read files, make edits, run terminal commands, and iterate autonomously.\n\nAll Charm Hyper models support tool calling out of the box.",
+            "media": {
+              "markdown": "walkthrough/getting-started.md"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "scripts": {
+    "build": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.0",
+    "@types/vscode": "^1.109.0",
+    "typescript": "^5.7.0"
+  }
+}
