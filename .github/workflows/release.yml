@@ -53,6 +53,7 @@ jobs:
 
   open-vsx:
     needs: package
+    if: vars.OPEN_VSX_ENABLED == 'true'
     runs-on: ubuntu-latest
     environment: release
     permissions:
