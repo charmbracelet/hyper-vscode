@@ -9,8 +9,7 @@ interface HyperModel {
 	display_name: string;
 	context_window: number;
 	max_output_tokens: number;
-	supports_attachments: boolean;
-	supports_reasoning: boolean;
+	capabilities?: { vision?: boolean };
 }
 
 export class HyperChatProvider
@@ -83,7 +82,7 @@ export class HyperChatProvider
 						maxOutputTokens: m.max_output_tokens,
 						isUserSelectable: true,
 						capabilities: {
-							imageInput: m.supports_attachments,
+							imageInput: m.capabilities?.vision ?? false,
 							toolCalling: true,
 						},
 						tooltip: `${m.display_name} — ${formatTokens(m.context_window)} context`,
@@ -239,17 +238,14 @@ export class HyperChatProvider
 		}
 
 		const body = JSON.stringify(payload);
-		let lines: string[];
+		const url = `${HYPER_BASE_URL}/chat/completions`;
+		let res: http.IncomingMessage;
 		try {
-			lines = await httpPostStream(
-				`${HYPER_BASE_URL}/chat/completions`,
-				body,
-				apiKey,
-				token,
-			);
+			res = await httpPostStream(url, body, apiKey, token);
 		} catch (err) {
+			const status = err instanceof HttpError ? err.status : undefined;
 			const msg = err instanceof Error ? err.message : String(err);
-			if (msg.includes("401") || msg.includes("authentication")) {
+			if (status === 401) {
 				await this.clearApiKey();
 				const newKey = await this.ensureApiKey();
 				if (!newKey) {
@@ -257,17 +253,12 @@ export class HyperChatProvider
 						"Authentication failed. [Set API Key](command:hyper.manageSettings)",
 					);
 				}
-				lines = await httpPostStream(
-					`${HYPER_BASE_URL}/chat/completions`,
-					body,
-					newKey,
-					token,
-				);
-			} else if (msg.includes("402")) {
+				res = await httpPostStream(url, body, newKey, token);
+			} else if (status === 402) {
 				throw new vscode.LanguageModelError(
 					"Insufficient Hypercredits. [Top up](https://hyper.charm.land)",
 				);
-			} else if (msg.includes("429")) {
+			} else if (status === 429) {
 				throw new vscode.LanguageModelError(
 					"Rate limit exceeded. Try again in a moment.",
 				);
@@ -282,11 +273,32 @@ export class HyperChatProvider
 			{ id: string; name: string; arguments: string }
 		>();
 
-		for (const line of lines) {
+		const flushToolCalls = () => {
+			for (const [, tc] of pendingToolCalls) {
+				if (!tc.name) continue;
+				let args: Record<string, unknown> = {};
+				try {
+					args = JSON.parse(tc.arguments || "{}");
+				} catch {
+					// malformed arguments
+				}
+				progress.report(
+					new vscode.LanguageModelToolCallPart(
+						tc.id || `call_${Date.now()}`,
+						tc.name,
+						args,
+					),
+				);
+			}
+			pendingToolCalls.clear();
+		};
+
+		for await (const line of readLines(res, token)) {
 			const trimmed = line.trim();
-			if (!trimmed?.startsWith("data:")) continue;
+			if (!trimmed.startsWith("data:")) continue;
 			const data = trimmed.slice(5).trim();
-			if (!data || data === "[DONE]") break;
+			if (!data) continue;
+			if (data === "[DONE]") break;
 
 			let parsed: SSEChunk;
 			try {
@@ -324,30 +336,12 @@ export class HyperChatProvider
 				}
 			}
 
-			// Emit complete tool calls on finish_reason
-			if (
-				choice.finish_reason === "tool_calls" ||
-				choice.finish_reason === "stop"
-			) {
-				for (const [, tc] of pendingToolCalls) {
-					if (!tc.name) continue;
-					let args: Record<string, unknown> = {};
-					try {
-						args = JSON.parse(tc.arguments || "{}");
-					} catch {
-						// malformed arguments
-					}
-					progress.report(
-						new vscode.LanguageModelToolCallPart(
-							tc.id || `call_${Date.now()}`,
-							tc.name,
-							args,
-						),
-					);
-				}
-				pendingToolCalls.clear();
-			}
+			// Emit accumulated tool calls once the choice finishes
+			if (choice.finish_reason) flushToolCalls();
 		}
+
+		// Some backends end the stream without a finish_reason
+		flushToolCalls();
 	}
 
 	// ── Token counting ───────────────────────────────────────────────
@@ -373,9 +367,13 @@ export class HyperChatProvider
 
 // ── Message conversion ───────────────────────────────────────────────
 
+type ApiContentPart =
+	| { type: "text"; text: string }
+	| { type: "image_url"; image_url: { url: string } };
+
 interface ApiMessage {
 	role: "system" | "user" | "assistant" | "tool";
-	content?: string;
+	content?: string | ApiContentPart[];
 	tool_calls?: Array<{
 		id: string;
 		type: "function";
@@ -395,28 +393,27 @@ function convertMessages(
 				? "user"
 				: "assistant";
 
-		const textParts: string[] = [];
-		const toolResults: Array<{ id: string; content: string }> = [];
-		const toolCalls: Array<{
-			id: string;
-			type: "function";
-			function: { name: string; arguments: string };
-		}> = [];
+		const parts: ApiContentPart[] = [];
+		const toolCalls: NonNullable<ApiMessage["tool_calls"]> = [];
 
 		for (const part of msg.content) {
 			if (part instanceof vscode.LanguageModelTextPart) {
-				textParts.push(part.value);
+				parts.push({ type: "text", text: part.value });
+			} else if (
+				part instanceof vscode.LanguageModelDataPart &&
+				part.mimeType.startsWith("image/")
+			) {
+				const b64 = Buffer.from(part.data).toString("base64");
+				parts.push({
+					type: "image_url",
+					image_url: { url: `data:${part.mimeType};base64,${b64}` },
+				});
 			} else if (part instanceof vscode.LanguageModelToolResultPart) {
-				toolResults.push({
-					id: part.callId,
-					content:
-						part.content
-							?.map((c: unknown) =>
-								typeof c === "string"
-									? c
-									: ((c as { value?: string }).value ?? ""),
-							)
-							.join("") ?? "",
+				// Tool results must directly follow the assistant tool_calls turn
+				result.push({
+					role: "tool",
+					tool_call_id: part.callId,
+					content: part.content.map(partText).join(""),
 				});
 			} else if (part instanceof vscode.LanguageModelToolCallPart) {
 				toolCalls.push({
@@ -430,14 +427,16 @@ function convertMessages(
 			}
 		}
 
-		for (const tr of toolResults) {
-			result.push({ role: "tool", content: tr.content, tool_call_id: tr.id });
-		}
+		if (parts.length === 0 && toolCalls.length === 0) continue;
 
-		const apiMsg: ApiMessage = {
-			role,
-			content: textParts.join("") || undefined,
-		};
+		const apiMsg: ApiMessage = { role };
+		if (parts.some((p) => p.type === "image_url")) {
+			apiMsg.content = parts;
+		} else if (parts.length > 0) {
+			apiMsg.content = parts
+				.map((p) => (p.type === "text" ? p.text : ""))
+				.join("");
+		}
 		if (toolCalls.length > 0) apiMsg.tool_calls = toolCalls;
 		result.push(apiMsg);
 	}
@@ -445,116 +444,127 @@ function convertMessages(
 	return result;
 }
 
+function partText(p: unknown): string {
+	if (p instanceof vscode.LanguageModelTextPart) return p.value;
+	if (
+		p instanceof vscode.LanguageModelDataPart &&
+		(p.mimeType.startsWith("text/") || p.mimeType.includes("json"))
+	) {
+		return Buffer.from(p.data).toString("utf8");
+	}
+	return (p as { value?: string })?.value ?? "";
+}
+
 // ── HTTP helpers ─────────────────────────────────────────────────────
 
-function httpGet(
-	url: string,
-	token: vscode.CancellationToken,
-): Promise<string> {
+class HttpError extends Error {
+	constructor(
+		readonly status: number,
+		message: string,
+	) {
+		super(`${status} ${message}`);
+	}
+}
+
+function readBody(res: http.IncomingMessage): Promise<string> {
 	return new Promise((resolve, reject) => {
-		const req = https.get(url, (res: http.IncomingMessage) => {
-			let data = "";
-			res.on("data", (chunk: Buffer | string) => (data += String(chunk)));
-			res.on("end", () => resolve(data));
-			res.on("error", reject);
-		});
-		req.on("error", reject);
-		token.onCancellationRequested(() => {
-			req.destroy();
-			reject(new Error("Cancelled"));
-		});
+		let data = "";
+		res.setEncoding("utf8");
+		res.on("data", (chunk: string) => (data += chunk));
+		res.on("end", () => resolve(data));
+		res.on("error", reject);
 	});
 }
 
-function httpGetAuth(url: string, apiKey: string): Promise<string> {
+function request(
+	url: string,
+	init: { method: string; headers?: http.OutgoingHttpHeaders; body?: string },
+	token?: vscode.CancellationToken,
+): Promise<http.IncomingMessage> {
 	return new Promise((resolve, reject) => {
-		const parsed = new URL(url);
-		const req = https.request(
-			{
-				hostname: parsed.hostname,
-				port: parsed.port,
-				path: parsed.pathname,
-				method: "GET",
-				headers: { Authorization: `Bearer ${apiKey}` },
-			},
-			(res: http.IncomingMessage) => {
-				let data = "";
-				res.on("data", (chunk: Buffer | string) => (data += String(chunk)));
-				res.on("end", () => {
-					if ((res.statusCode ?? 0) >= 400) {
-						reject(new Error(`${res.statusCode}: ${data}`));
-					} else {
-						resolve(data);
-					}
-				});
-				res.on("error", reject);
-			},
-		);
+		const req = https.request(url, init, async (res) => {
+			const status = res.statusCode ?? 0;
+			if (status < 400) return resolve(res);
+			const raw = await readBody(res).catch(() => "");
+			let detail = raw;
+			try {
+				const parsed = JSON.parse(raw);
+				detail = parsed.error?.message ?? parsed.error ?? raw;
+			} catch {
+				// use raw body
+			}
+			reject(new HttpError(status, String(detail)));
+		});
 		req.on("error", reject);
+		const sub = token?.onCancellationRequested(() => {
+			req.destroy();
+			reject(new Error("Cancelled"));
+		});
+		req.on("close", () => sub?.dispose());
+		if (init.body) req.write(init.body);
 		req.end();
 	});
 }
 
-async function httpPostStream(
+async function httpGet(
+	url: string,
+	token: vscode.CancellationToken,
+): Promise<string> {
+	return readBody(await request(url, { method: "GET" }, token));
+}
+
+async function httpGetAuth(url: string, apiKey: string): Promise<string> {
+	return readBody(
+		await request(url, {
+			method: "GET",
+			headers: { Authorization: `Bearer ${apiKey}` },
+		}),
+	);
+}
+
+function httpPostStream(
 	url: string,
 	body: string,
 	apiKey: string,
 	token: vscode.CancellationToken,
-): Promise<string[]> {
-	const parsed = new URL(url);
-	const transport = parsed.protocol === "https:" ? https : http;
-
-	const stream = await new Promise<NodeJS.ReadableStream>((resolve, reject) => {
-		const req = transport.request(
-			{
-				hostname: parsed.hostname,
-				port: parsed.port,
-				path: parsed.pathname,
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: `Bearer ${apiKey}`,
-					"Content-Length": Buffer.byteLength(body),
-				},
+): Promise<http.IncomingMessage> {
+	return request(
+		url,
+		{
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				Accept: "text/event-stream",
+				Authorization: `Bearer ${apiKey}`,
+				"Content-Length": Buffer.byteLength(body),
 			},
-			(res: http.IncomingMessage) => {
-				if ((res.statusCode ?? 0) >= 400) {
-					let errBody = "";
-					res.on("data", (c: Buffer | string) => (errBody += String(c)));
-					res.on("end", () => {
-						let detail = errBody;
-						try {
-							const parsed = JSON.parse(errBody);
-							detail = parsed.error?.message ?? parsed.error ?? errBody;
-						} catch {
-							// use raw body
-						}
-						reject(new Error(`${res.statusCode} ${detail}`));
-					});
-					return;
-				}
-				resolve(res);
-			},
-		);
-		req.on("error", reject);
-		token.onCancellationRequested(() => {
-			req.destroy();
-			reject(new Error("Cancelled"));
-		});
-		req.write(body);
-		req.end();
-	});
+			body,
+		},
+		token,
+	);
+}
 
-	const lines: string[] = [];
-	let buffer = "";
-	for await (const chunk of stream) {
-		buffer += String(chunk);
-		const parts = buffer.split("\n");
-		buffer = parts.pop() ?? "";
-		lines.push(...parts);
+async function* readLines(
+	res: http.IncomingMessage,
+	token: vscode.CancellationToken,
+): AsyncGenerator<string> {
+	const sub = token.onCancellationRequested(() => res.destroy());
+	try {
+		res.setEncoding("utf8");
+		let buffer = "";
+		for await (const chunk of res) {
+			buffer += chunk;
+			const parts = buffer.split("\n");
+			buffer = parts.pop() ?? "";
+			yield* parts;
+		}
+		if (buffer.trim()) yield buffer;
+	} catch (err) {
+		if (!token.isCancellationRequested) throw err;
+	} finally {
+		sub.dispose();
+		res.destroy();
 	}
-	if (buffer.trim()) lines.push(buffer);
-	return lines;
 }
 
 // ── SSE types ────────────────────────────────────────────────────────
