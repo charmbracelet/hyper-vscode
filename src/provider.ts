@@ -2,7 +2,8 @@ import http from "http";
 import https from "https";
 import * as vscode from "vscode";
 
-const HYPER_BASE_URL = "https://hyper.charm.land/v1";
+const HYPER_BASE_URL =
+	process.env.HYPER_BASE_URL ?? "https://hyper.charm.land/v1";
 
 interface HyperModel {
 	id: string;

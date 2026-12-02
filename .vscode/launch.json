@@ -8,6 +8,15 @@
       "args": ["--extensionDevelopmentPath=${workspaceFolder}"],
       "outFiles": ["${workspaceFolder}/out/**/*.js"],
       "preLaunchTask": "npm: build"
+    },
+    {
+      "name": "Run Extension (dev Hyper)",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": ["--extensionDevelopmentPath=${workspaceFolder}"],
+      "outFiles": ["${workspaceFolder}/out/**/*.js"],
+      "env": { "HYPER_BASE_URL": "https://hyper.charmcli.dev/v1" },
+      "preLaunchTask": "npm: build"
     }
   ]
 }
