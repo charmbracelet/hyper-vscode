@@ -3,7 +3,7 @@
   "displayName": "Charm Hyper",
   "description": "Charm Hyper model provider for VS Code Chat and Agent mode.",
   "version": "0.0.1",
-  "publisher": "charmbracelet",
+  "publisher": "charmland",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

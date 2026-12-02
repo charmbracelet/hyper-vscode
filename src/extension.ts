@@ -64,7 +64,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	if (!hasSeenWelcome) {
 		void vscode.commands.executeCommand(
 			"workbench.action.openWalkthrough",
-			"charmbracelet.hyper-vscode#hyperGettingStarted",
+			`${context.extension.id}#hyperGettingStarted`,
 			false,
 		);
 		void context.globalState.update("hyper.hasSeenWelcome", true);

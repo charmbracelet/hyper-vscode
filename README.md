@@ -6,7 +6,7 @@ automatically without config changes.
 
 ## Installation
 
-Install from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=charmbracelet.hyper-vscode)
+Install from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=charmland.hyper-vscode)
 or search "Hyper" in the Extensions panel.
 
 ## Setup
