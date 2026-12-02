@@ -5,6 +5,14 @@
   "version": "0.0.1",
   "publisher": "charmbracelet",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/charmbracelet/hyper-vscode"
+  },
+  "homepage": "https://hyper.charm.land",
+  "bugs": {
+    "url": "https://github.com/charmbracelet/hyper-vscode/issues"
+  },
   "engines": {
     "vscode": "^1.109.0"
   },
@@ -19,20 +27,7 @@
       {
         "vendor": "hyper",
         "displayName": "Charm Hyper",
-        "managementCommand": "hyper.manageSettings",
-        "configuration": {
-          "properties": {
-            "apiKey": {
-              "type": "string",
-              "secret": true,
-              "description": "Your Charm Hyper API key (sk-hyper-...)",
-              "title": "API Key"
-            }
-          },
-          "required": [
-            "apiKey"
-          ]
-        }
+        "managementCommand": "hyper.manageSettings"
       }
     ],
     "commands": [
@@ -62,7 +57,7 @@
           {
             "id": "openChat",
             "title": "Open Chat",
-            "description": "Open VS Code's built-in Chat panel with `Ctrl+Shift+I` (or `Cmd+Shift+I` on macOS).\n\nSelect a Charm Hyper model from the model picker dropdown at the top of the chat panel.",
+            "description": "Open VS Code's Chat panel, then pick a Charm Hyper model from the model picker in the chat input. They're listed under **Other Models**.\n[Open Chat](command:workbench.action.chat.open)",
             "media": {
               "markdown": "walkthrough/getting-started.md"
             }
