@@ -1,6 +1,7 @@
 **
 !out/*.js
 !walkthrough/**
+!images/icon.png
 !package.json
 !README.md
 !LICENSE

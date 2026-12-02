@@ -12,7 +12,7 @@ or search "Hyper" in the Extensions panel.
 ## Setup
 
 1. Open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`)
-2. Run `Hyper: Manage Settings`
+2. Run `Charm Hyper: Manage Settings`
 3. Paste your Hyper API key (get one at [hyper.charm.land](https://hyper.charm.land))
 
 And voila! Open Chat (`Ctrl+Shift+I`) and pick a Hyper model from the picker and you are off to the races!
